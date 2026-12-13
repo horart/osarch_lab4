@@ -22,13 +22,29 @@
 
 #include "IEcoMemoryManager1.h"
 #include "IEcoSystem1.h"
-#include "IdEcoMemoryManager1.h"
 #include "IEcoVirtualMemory1.h"
+#include <stddef.h>
+#include <stdalign.h>
 
 #ifdef ECO_BCM283X
 #include "IdEcoIPCCMailbox1.h"
 #include "DefEcoIPCCMailbox1BCM283x.h"
 #endif
+
+
+
+/*
+ * Пустые указатели на соседние блоки значат, что таких блоков еще нет.
+ * allocSize включает в себя паддинг и может быть больше, чем запрошенный вызывающим размер на его размер.
+ * Будем выравнивать все контрольные блоки и блоки данных до max_align_t для простоты.
+ * Начало и конец арены выравнены.
+ */
+typedef struct CEcoMemoryManager1LabCtlBlock {
+    alignas(max_align_t) struct CEcoMemoryManager1LabCtlBlock* prev;
+    struct CEcoMemoryManager1LabCtlBlock* next;
+    uint32_t allocSizeWithThisBlock;
+
+} CEcoMemoryManager1LabCtlBlock;
 
 typedef struct CEcoMemoryManager1Lab_623E1838 {
 
@@ -53,22 +69,15 @@ typedef struct CEcoMemoryManager1Lab_623E1838 {
     /* Системный интерфейс */
     IEcoSystem1* m_pISys;
 
-    /* Включаемый интерфейс */
-    IEcoMemoryManager1* m_pIMemMgr;
-    IEcoMemoryAllocator1* m_pIMem;
-
 #ifdef ECO_BCM283X
     IEcoIPCCMailbox1* m_pIProperty;
 #endif
 
     /* Данные экземпляра */
-    uint32_t m_iBlockNum;
-    uint32_t m_iHeapSize;
-    uint32_t m_iAllocSize;
-    char_t* m_pHeapStart;
-    char_t* m_pHeapBreak;
-    char_t* m_pHeapEnd;
-    uint8_t m_mutex;
+    uint32_t m_iAllocArenaSize;
+    char_t* m_pAllocArenaStart;
+    CEcoMemoryManager1LabCtlBlock* m_pLatestAllocCtlBlock;
+    CEcoMemoryManager1LabCtlBlock* m_pFirstInMemoryCtlBlock;
 
 } CEcoMemoryManager1Lab_623E1838, *CEcoMemoryManager1Lab_623E1838Ptr;
 

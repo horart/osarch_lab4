@@ -36,6 +36,9 @@
 #include "IdEcoMutex1Lab.h"
 #include "IdEcoSemaphore1Lab.h"
 #include "DefEcoIPCCMailbox1BCM283x.h"
+#include <stddef.h>
+#include <stdalign.h>
+#include <stdint.h>
 
 /* Начало свободного участка памяти */
 extern char_t __heap_start__;
@@ -151,6 +154,132 @@ void SetScreenResolution(uint32_t width, uint32_t height) {
     g_pIMailbox->pVTbl->ProcessingByArgs(g_pIMailbox, ECO_MB_CHANNEL_PROPERTY_ARM, &buffer[0], 5, ECO_MB_CHANNEL_PROPERTY_SET_PHYSICAL_WIDTH_HEIGHT, 8, 8, width, height);
     /* Установка виртуального разрешения экрана */
     g_pIMailbox->pVTbl->ProcessingByArgs(g_pIMailbox, ECO_MB_CHANNEL_PROPERTY_ARM, &buffer[0], 5, ECO_MB_CHANNEL_PROPERTY_SET_VIRTUAL_WIDTH_HEIGHT, 8, 8, width, height);
+}
+
+static alignas(max_align_t) unsigned char g_nextFitArena[256];
+
+static void RunNextFitTests(IEcoInterfaceBus1* pIBus, IEcoVBIOS1Video* pIVideo) {
+    IEcoMemoryManager1* pLabMgr = 0;
+    IEcoMemoryAllocator1* pLabAlloc = 0;
+    void* a = 0;
+    void* b = 0;
+    void* c = 0;
+    void* d = 0;
+    void* e = 0;
+    void* f = 0;
+    void* g = 0;
+    uint8_t passed[6] = {0};
+    int16_t result;
+
+    result = pIBus->pVTbl->QueryComponent(pIBus, &CID_EcoMemoryManager1Lab, 0,
+                                         &IID_IEcoMemoryManager1, (void**)&pLabMgr);
+    if (result != 0 || pLabMgr == 0) {
+        goto ShowResults;
+    }
+    result = pLabMgr->pVTbl->Init(pLabMgr, g_nextFitArena, sizeof(g_nextFitArena));
+    if (result != 0) {
+        goto ShowResults;
+    }
+    result = pLabMgr->pVTbl->QueryInterface(pLabMgr, &IID_IEcoMemoryAllocator1,
+                                            (void**)&pLabAlloc);
+    if (result != 0 || pLabAlloc == 0) {
+        goto ShowResults;
+    }
+
+    a = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    b = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    c = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    if (a == 0 || b == 0 || c == 0 ||
+        (uintptr_t)a % alignof(max_align_t) != 0 ||
+        (uintptr_t)b % alignof(max_align_t) != 0 ||
+        (uintptr_t)c % alignof(max_align_t) != 0 ||
+        !((uintptr_t)a < (uintptr_t)b && (uintptr_t)b < (uintptr_t)c)) {
+        goto ShowResults;
+    }
+    passed[0] = 1;
+    ((unsigned char*)a)[0] = 0xA1;
+    ((unsigned char*)c)[0] = 0xC3;
+
+    pLabAlloc->pVTbl->Free(pLabAlloc, b);
+    d = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    if (d == 0 || d == b || (uintptr_t)d <= (uintptr_t)c) {
+        goto ShowResults;
+    }
+    passed[1] = 1;
+
+    e = pLabAlloc->pVTbl->Alloc(pLabAlloc, 32);
+    f = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    if (e == 0 || f != b) {
+        goto ShowResults;
+    }
+    passed[2] = 1;
+
+    if (pLabAlloc->pVTbl->Alloc(pLabAlloc, 257) != 0 ||
+        ((unsigned char*)a)[0] != 0xA1 || ((unsigned char*)c)[0] != 0xC3) {
+        goto ShowResults;
+    }
+    passed[3] = 1;
+
+    pLabAlloc->pVTbl->Free(pLabAlloc, a);
+    pLabAlloc->pVTbl->Free(pLabAlloc, c);
+    pLabAlloc->pVTbl->Free(pLabAlloc, d);
+    pLabAlloc->pVTbl->Free(pLabAlloc, e);
+    pLabAlloc->pVTbl->Free(pLabAlloc, f);
+    g = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    passed[4] = g == a;
+    if (g != 0) {
+        pLabAlloc->pVTbl->Free(pLabAlloc, g);
+    }
+    if (!passed[4]) {
+        goto ShowResults;
+    }
+
+    result = pLabMgr->pVTbl->Init(pLabMgr, g_nextFitArena, sizeof(g_nextFitArena));
+    if (result != 0) {
+        goto ShowResults;
+    }
+    a = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    b = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    c = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    e = pLabAlloc->pVTbl->Alloc(pLabAlloc, 80);
+    if (a == 0 || b == 0 || c == 0 || e == 0) {
+        goto ShowResults;
+    }
+    pLabAlloc->pVTbl->Free(pLabAlloc, a);
+    d = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    if (d != a) {
+        goto ShowResults;
+    }
+    pLabAlloc->pVTbl->Free(pLabAlloc, d);
+    f = pLabAlloc->pVTbl->Alloc(pLabAlloc, 16);
+    passed[5] = f == a;
+
+ShowResults:
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 7,
+        passed[0] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[0] ? "Alloc/alignment: PASS" : "Alloc/alignment: FAIL", 21);
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 8,
+        passed[1] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[1] ? "Next Fit: PASS" : "Next Fit: FAIL", 14);
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 9,
+        passed[2] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[2] ? "Wrap/reuse: PASS" : "Wrap/reuse: FAIL", 16);
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 10,
+        passed[3] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[3] ? "No space/data: PASS" : "No space/data: FAIL", 19);
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 11,
+        passed[4] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[4] ? "Free all/reuse: PASS" : "Free all/reuse: FAIL", 20);
+    pIVideo->pVTbl->WriteString(pIVideo, 0, 0, 2, 12,
+        passed[5] ? CHARACTER_ATTRIBUTE_FORE_COLOR_GREEN : CHARACTER_ATTRIBUTE_FORE_COLOR_YELLOW,
+        passed[5] ? "Free cursor: PASS" : "Free cursor: FAIL", 17);
+
+    if (pLabAlloc != 0) {
+        pLabAlloc->pVTbl->Release(pLabAlloc);
+    }
+    if (pLabMgr != 0) {
+        pLabMgr->pVTbl->Release(pLabMgr);
+    }
 }
 
 /*
@@ -383,6 +512,8 @@ int16_t EcoMain(IEcoUnknown* pIUnk) {
     SetScreenResolution(640, 480);
     result = pIVFB->pVTbl->get_Mode(pIVFB, &xScreenMode);
     pIVFB->pVTbl->Create(pIVFB, 0, 0, xScreenMode.Width, xScreenMode.Height);
+
+    RunNextFitTests(pIBus, pIVideo);
 
     g_pIVideo = pIVideo;
     pIScheduler->pVTbl->Start(pIScheduler);
